@@ -46,6 +46,7 @@ jobs:
       github: ${{ steps.matrix.outputs.github }}
       buildkite: ${{ steps.matrix.outputs.buildkite }}
       circleci: ${{ steps.matrix.outputs.circleci }}
+      rwx: ${{ steps.matrix.outputs.rwx }}
       docker: ${{ steps.matrix.outputs.docker }}
       any: ${{ steps.matrix.outputs.any }}
       only: ${{ steps.matrix.outputs.only }}
@@ -103,12 +104,13 @@ jobs:
             echo "any=$(jq '.include | length > 0' <<<"$matrix")"
             echo "only=$only"
             echo "cache=$(wants cache && echo true || echo false)"
-            echo "github=$(jq -c '{include: [.include[] | select((has("buildkite") or has("circleci")) | not)]}' <<<"$matrix")"
+            echo "github=$(jq -c '{include: [.include[] | select((has("buildkite") or has("circleci") or has("rwx")) | not)]}' <<<"$matrix")"
             echo "buildkite=$(jq -c '{include: [.include[] | select(has("buildkite"))]}' <<<"$matrix")"
             echo "circleci=$(jq -c '{include: [.include[] | select(has("circleci"))]}' <<<"$matrix")"
-            # GitHub's macOS runners have no Docker.
+            echo "rwx=$(jq -c '{include: [.include[] | select(has("rwx"))]}' <<<"$matrix")"
+            # GitHub's macOS runners have no Docker, and RWX runs do their own Docker builds.
             if wants docker; then
-              echo "docker=$(jq -c '{include: [.include[] | select((has("buildkite") or has("circleci") or .os == "macos" or .docker == false) | not)]}' <<<"$matrix")"
+              echo "docker=$(jq -c '{include: [.include[] | select((has("buildkite") or has("circleci") or has("rwx") or .os == "macos" or .docker == false) | not)]}' <<<"$matrix")"
             else
               echo 'docker={"include":[]}'
             fi
@@ -218,6 +220,37 @@ jobs:
           CIRCLECI_API_TOKEN: ${{ secrets.CIRCLECI_API_TOKEN }}
           BENCH_ONLY: ${{ needs.setup.outputs.only }}
         run: python3 bench/circleci.py --output "$RUNNER_TEMP/result.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: result-${{ matrix.slug }}-${{ matrix.rep }}
+          path: ${{ runner.temp }}/result.json
+          if-no-files-found: error
+
+  # RWX doesn't run GitHub Actions jobs either: bench/rwx.py starts .rwx/bench.yml with the rwx CLI, and
+  # that run does the Docker builds and the cache benchmark in its own tasks.
+  bench-rwx:
+    needs: setup
+    if: ${{ fromJSON(needs.setup.outputs.rwx).include[0] }}
+    name: ${{ matrix.label }} (${{ matrix.rep }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup.outputs.rwx) }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the rwx CLI
+        env:
+          RWX_VERSION: v3.39.2
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/rwx" "https://github.com/rwx-cloud/rwx/releases/download/$RWX_VERSION/rwx-linux-x86_64"
+          sudo install "$RUNNER_TEMP/rwx" /usr/local/bin/rwx
+      - name: Benchmark on RWX
+        env:
+          RUNNER_SPEC: ${{ toJSON(matrix) }}
+          RWX_ACCESS_TOKEN: ${{ secrets.RWX_ACCESS_TOKEN }}
+          BENCH_ONLY: ${{ needs.setup.outputs.only }}
+        run: python3 bench/rwx.py --output "$RUNNER_TEMP/result.json"
       - uses: actions/upload-artifact@v7
         with:
           name: result-${{ matrix.slug }}-${{ matrix.rep }}
@@ -378,7 +411,7 @@ jobs:
           done
 
   analyze:
-    needs: [setup, bench, bench-buildkite, bench-circleci, docker-cached]
+    needs: [setup, bench, bench-buildkite, bench-circleci, bench-rwx, docker-cached]
     if: ${{ !cancelled() && needs.setup.outputs.any == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30

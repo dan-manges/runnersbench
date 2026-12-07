@@ -157,7 +157,9 @@ def merge(docker_dir, results_dir):
         with open(path) as f:
             result = json.load(f)
         spec = result.get("spec", {})
-        if spec.get("os") == "macos" or "buildkite" in spec or "circleci" in spec or spec.get("docker") is False:
+        # Buildkite and RWX results carry their own Docker builds, and CircleCI doesn't run them yet.
+        if (spec.get("os") == "macos" or "buildkite" in spec or "circleci" in spec or "rwx" in spec
+                or spec.get("docker") is False):
             continue
         docker = found.get((spec.get("slug"), spec.get("rep")), {"error": "the docker jobs didn't finish"})
         result.setdefault("benchmarks", {})["docker"] = docker

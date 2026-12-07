@@ -71,8 +71,8 @@ each provider runs its smallest Apple Silicon machine on macOS 26.
 | **Memory** | `sysbench memory` write bandwidth, all threads, each writing its own 256 MiB buffer so the data does not fit in the CPU caches |
 | **Disk** | `fio` sequential read/write (1M), 4k random read/write IOPS, and 4k writes each followed by `fsync` (Linux only) |
 | **Network** | Download a 1 GB [release asset](https://github.com/lockyer-labs/runnersbench/releases/tag/download-test) from GitHub over 4 connections, for 10 s or the whole file, so sustained limits show rather than bursts |
-| **Cache** | Save and restore 1 GiB of incompressible data using `actions/cache` on GitHub Actions or `buildkite-agent cache` on Buildkite |
-| **Plausible Docker build** | [Plausible Analytics](https://github.com/plausible/analytics)' production image at v3.2.2 (an Elixir release with npm-built assets) built from scratch with `docker buildx build`, then rebuilt after a one-line source edit in a second job on a fresh runner. The rebuild must reuse the Elixir dependencies layer; layers are kept by each provider's own Docker caching where it has one, and by `type=gha` otherwise. The source download isn't timed (Linux only) |
+| **Cache** | Save and restore 1 GiB of incompressible data using `actions/cache` on GitHub Actions or `buildkite-agent cache` on Buildkite. RWX has no cache steps, so there it's one task's output layer: saving is its upload when the task ends, and restoring is setting it up under the task that uses it |
+| **Plausible Docker build** | [Plausible Analytics](https://github.com/plausible/analytics)' production image at v3.2.2 (an Elixir release with npm-built assets) built from scratch with `docker buildx build`, then rebuilt after a one-line source edit in a second job on a fresh runner. The rebuild must reuse the Elixir dependencies layer; layers are kept by each provider's own Docker caching where it has one, and by `type=gha` otherwise. On RWX the rebuild is a second task that starts from the first one's preserved Docker data, and it may run on the same runner. The source download isn't timed (Linux only) |
 | **Redis build** | `make -j$(nproc)` |
 | **PostHog lint** | [PostHog](https://github.com/PostHog/posthog)'s CI lint at a fixed commit: `ruff check`, `ruff format --check` and `oxlint`, at the versions its lockfiles pin, on about 78,000 files. Downloading the source and tools isn't timed |
 | **PostHog type check** | `ty check` on the same PostHog commit, at the version its lockfile pins (Linux only: it needs about 7 GB, which swaps on the smallest Macs). PostHog's dependencies aren't installed, so third-party imports stay unresolved; the errors that causes are counted but don't fail the run |
@@ -193,6 +193,20 @@ the other runners.
 
 The API starts a pipeline on a branch, not a commit, so a run benchmarks the
 branch's latest commit. The Docker builds aren't run on CircleCI yet.
+
+</details>
+
+<details>
+<summary><strong>RWX setup</strong></summary>
+
+RWX doesn't run GitHub Actions jobs either, so entries with an `rwx` object
+are run by the `bench-rwx` job, which starts [`.rwx/bench.yml`](.rwx/bench.yml)
+with the `rwx` CLI ([`bench/rwx.py`](bench/rwx.py)). Queue time is from the
+benchmark task becoming ready to its script starting.
+
+Create a [service account](https://www.rwx.com/docs/service-accounts) access
+token that can start runs and read their results and artifacts, and save it as
+the `RWX_ACCESS_TOKEN` Actions secret.
 
 </details>
 

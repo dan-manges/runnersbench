@@ -1,0 +1,108 @@
+# One repetition of the benchmark on RWX, started by bench/rwx.py from the bench-rwx job in
+# .github/workflows/benchmark.yml. To run it by hand:
+#   rwx run .rwx/bench.yml --wait
+# The runner is general purpose 4 vCPU, 16 GB, like GitHub's 4 vCPU runner; the label in providers.json
+# names it, so change both together.
+on:
+  cli:
+    init:
+      commit-sha: ${{ event.git.sha }}
+      # The workflow's benchmarks input (BENCH_ONLY): blank runs everything.
+      only: ''
+
+base:
+  image: ubuntu:24.04
+  config: rwx/base 1.2.4
+
+defaults:
+  runner:
+    cpus: 4
+    memory: 16gb
+
+tasks:
+  - key: code
+    call: git/clone 2.4.2
+    with:
+      repository: https://github.com/lockyer-labs/runnersbench.git
+      ref: ${{ init.commit-sha }}
+
+  # run.py needs Python, which the ubuntu image lacks. The package lists are removed again so the
+  # package install benchmark starts with an apt-get update, as it does on the other runners.
+  - key: python
+    run: |
+      sudo apt-get update -qq
+      sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3
+      sudo apt-get clean
+      sudo rm -rf /var/lib/apt/lists/*
+
+  # bench/rwx.py fills in the spec and GitHub run details after downloading result.json.
+  - key: bench
+    use: [code, python]
+    cache: false
+    timeout: 30m
+    outputs:
+      filesystem: false
+    env:
+      BENCH_ONLY: ${{ init.only }}
+    run: python3 bench/run.py --output "$RWX_ARTIFACTS/result.json" --workdir /tmp/bench
+
+  # Plausible's production image (bench/docker.py). The cold build's Docker data, build cache included,
+  # is this task's output layer, and the cached build starts from it: RWX's own way of keeping Docker
+  # layers between tasks. docker.py passes no cache flags when DOCKER_CACHE isn't gha. Only the cold
+  # result is kept from the workspace, not the Plausible source the build fetched.
+  - key: docker-cold
+    if: ${{ init.only == '' || init.only =~ '(^|,)docker(,|$)' }}
+    use: [code, python]
+    cache: false
+    docker: preserve-data
+    timeout: 30m
+    outputs:
+      filesystem:
+        filter: [docker-out/docker-cold.json]
+    env:
+      DOCKER_CACHE: rwx
+    run: |
+      export RUNNER_TEMP="$PWD/docker-out"
+      mkdir -p "$RUNNER_TEMP"
+      python3 bench/docker.py cold unused
+
+  - key: docker-cached
+    use: docker-cold
+    cache: false
+    docker: true
+    timeout: 30m
+    outputs:
+      filesystem: false
+    env:
+      DOCKER_CACHE: rwx
+    run: |
+      export RUNNER_TEMP="$PWD/docker-out"
+      python3 bench/docker.py cached unused "$RUNNER_TEMP/docker-cold.json"
+      cp "$RUNNER_TEMP/docker.json" "$RWX_ARTIFACTS/docker.json"
+
+  # RWX has no cache save and restore steps: a task's output layer is uploaded when it ends and restored
+  # under the tasks that use it. cache-save writes 1 GiB of incompressible data, and cache-restore checks
+  # it arrived; bench/rwx.py times the upload and the restore from the two tasks' timestamps.
+  - key: cache-save
+    if: ${{ init.only == '' || init.only =~ '(^|,)cache(,|$)' }}
+    use: [code, python]
+    cache: false
+    run: |
+      python3 - <<'EOF'
+      import os
+      os.makedirs("cache-bench", exist_ok=True)
+      for i in range(16):
+          with open(f"cache-bench/{i:02}.bin", "wb") as f:
+              for _ in range(64):
+                  f.write(os.urandom(2**20))
+      EOF
+
+  - key: cache-restore
+    use: cache-save
+    cache: false
+    outputs:
+      filesystem: false
+    run: |
+      size=$(find cache-bench -type f -printf '%s\n' | awk '{ n += $1 } END { print n }')
+      echo "Restored $size bytes"
+      test "$size" -eq $((1024 * 1024 * 1024))

@@ -68,7 +68,7 @@ def add_job_timing(results):
             name, created, started, completed = (line.split("\t") + [""] * 4)[:4]
             jobs[(run_id, attempt, name)] = (parse_time(created), parse_time(started), parse_time(completed))
     for r in results:
-        if "timing" in r:  # Buildkite results carry their own queue times.
+        if "timing" in r:  # Buildkite, CircleCI and RWX results carry their own queue times.
             continue
         created, started, completed = jobs.get((r["github"]["run_id"], r["github"]["run_attempt"], job_name(r["spec"])), (None,) * 3)
         r["timing"] = {
@@ -178,7 +178,7 @@ def ci_total_cost(r):
 COLORS = {
     "archil": "#66a80f", "avrea": "#4269d0", "beam": "#228be6", "blaze": "#c92a2a", "bitrise": "#492f5c", "blacksmith": "#efb118", "boat": "#ff725c", "buildkite": "#6cc5b0", "celesto": "#3ca951",
     "checklane": "#ff8ab7", "circleci": "#343a40", "coreload": "#862e9c", "depot": "#a463f2", "fasterci": "#0b7285", "flamewill": "#97bbf5", "github": "#9c6b4e", "groundbox": "#9498a0", "heaven": "#f08c00",
-    "homemade": "#a9c934", "incredibuild": "#ae3ec9", "instabox": "#2e9fd8", "jog": "#1c32ff", "latchkey": "#cc33aa", "luxor": "#2f4b7c", "monkci": "#5f3dc4", "namespace": "#d6336c", "runcloud": "#087f5b", "runjob": "#c2255c", "runloft": "#e8590c", "runson": "#20c997", "starsling": "#8f2d56", "tuist": "#b197fc", "ubicloud": "#8c8c1a", "warpbuild": "#00a3a3",
+    "homemade": "#a9c934", "incredibuild": "#ae3ec9", "instabox": "#2e9fd8", "jog": "#1c32ff", "latchkey": "#cc33aa", "luxor": "#2f4b7c", "monkci": "#5f3dc4", "namespace": "#d6336c", "runcloud": "#087f5b", "runjob": "#c2255c", "runloft": "#e8590c", "runson": "#20c997", "rwx": "#1864ab", "starsling": "#8f2d56", "tuist": "#b197fc", "ubicloud": "#8c8c1a", "warpbuild": "#00a3a3",
 }
 DEFAULT_COLOR = "#64748b"
 
